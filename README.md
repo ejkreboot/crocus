@@ -2,6 +2,8 @@
 
 This project runs `scripts/timelapse_capture.py` on a Raspberry Pi, captures a JPEG every 15 minutes during daylight hours, stores a local backup, and uploads each frame to Supabase Storage.
 
+The viewer defaults to the `crocus` bucket, but you can open a bucket-specific view with a query parameter such as `?bucket=snowdrops`. This is the supported override format for GitHub Pages.
+
 ## Requirements
 
 - Raspberry Pi OS with a supported camera attached
@@ -23,7 +25,7 @@ sudo chmod 777 /opt/timelapse/frames # script needs to write images here
 Then (substituting your raspberry pi username):
 
 ```bash
-scp scripts/timelapse_capture.py username@raspberrypi.local/opt timelapse
+scp scripts/timelapse_capture.py username@raspberrypi.local/opt/timelapse/
 ```
 
 
@@ -59,7 +61,14 @@ Before creating a service, confirm that the camera and Supabase upload both work
 
 ```bash
 cd /opt/timelapse
+source venv/bin/activate
 python3 timelapse_capture.py
+```
+
+To upload to a different bucket for this run:
+
+```bash
+python3 timelapse_capture.py --bucket snowdrops
 ```
 
 Let it run long enough to capture at least one frame, then stop it with `Ctrl+C`.
@@ -71,7 +80,7 @@ If the camera does not start, verify the camera is enabled and connected correct
 In order to be able to log out and leave the capture script running, the simple way is:
 
 ```bash
-nohup python3 timelapse.py &
+nohup python3 timelapse_capture.py &
 ```
 
 Alternatively, you can create a service file so the capture process starts automatically at boot.

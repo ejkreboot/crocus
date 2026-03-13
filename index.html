@@ -43,6 +43,7 @@
     min-height: 100vh;
     display: grid;
     grid-template-rows: auto 1fr auto;
+    width: min(100%, 900px);
     max-width: 900px;
     margin: 0 auto;
     padding: 0 1.5rem;
@@ -78,6 +79,29 @@
     color: var(--muted);
   }
 
+  .bucket-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin-top: 0.9rem;
+    padding: 0.35rem 0.65rem;
+    border: 1px solid rgba(123, 79, 160, 0.25);
+    background: rgba(123, 79, 160, 0.08);
+    border-radius: 999px;
+    color: var(--ink);
+    font-size: 0.63rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .bucket-chip strong {
+    font-family: 'Playfair Display', serif;
+    font-size: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--crocus);
+  }
+
   .frame-counter {
     text-align: right;
     font-size: 0.68rem;
@@ -99,6 +123,7 @@
     display: flex;
     flex-direction: column;
     gap: 1.5rem;
+    min-width: 0;
   }
 
   /* Stage */
@@ -111,13 +136,18 @@
     box-shadow: 0 8px 40px rgba(0,0,0,0.18), 0 2px 6px rgba(0,0,0,0.12);
   }
 
-  #viewer {
+  .viewer-layer {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
-    transition: opacity 0.05s;
+    opacity: 0;
+    transition: opacity 0.16s ease;
+    will-change: opacity;
   }
+  .viewer-layer.active { opacity: 1; }
 
   .stage-overlay {
     position: absolute; inset: 0;
@@ -195,8 +225,13 @@
     color: #fff;
   }
   .btn.primary:hover { background: #5d3a7a; border-color: #5d3a7a; }
+  .btn.toggled {
+    background: var(--ink);
+    color: var(--cream);
+  }
   .btn:disabled { opacity: 0.3; cursor: not-allowed; }
   .btn:disabled:hover { background: transparent; color: var(--ink); }
+  .btn.toggled:disabled:hover { background: var(--ink); color: var(--cream); }
 
   .scrubber-wrap {
     flex: 1;
@@ -214,6 +249,7 @@
   }
 
   input[type=range] {
+    appearance: none;
     -webkit-appearance: none;
     width: 100%;
     height: 2px;
@@ -222,6 +258,7 @@
     outline: none;
   }
   input[type=range]::-webkit-slider-thumb {
+    appearance: none;
     -webkit-appearance: none;
     width: 12px; height: 12px;
     border-radius: 50%;
@@ -252,7 +289,11 @@
 
   /* ── Film strip ── */
   .strip-wrap {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     overflow-x: auto;
+    overflow-y: hidden;
     padding: 0.5rem 0;
     scrollbar-width: thin;
     scrollbar-color: var(--parchment) transparent;
@@ -325,6 +366,7 @@
     <div class="title-block">
       <h1>Crocus <em>Watch</em></h1>
       <p class="subtitle">Spring — time-lapse diary</p>
+      <p class="bucket-chip">Bucket <strong id="bucket-name">crocus</strong></p>
     </div>
     <div class="frame-counter">
       <strong id="total-count">—</strong>
@@ -335,7 +377,8 @@
   <main>
     <!-- Stage -->
     <div class="stage-wrap">
-      <img id="viewer" src="" alt="time-lapse frame" style="opacity:0;" />
+      <img id="viewer-a" class="viewer-layer active" src="" alt="time-lapse frame" />
+      <img id="viewer-b" class="viewer-layer" src="" alt="time-lapse frame" />
       <div class="stage-overlay visible" id="stage-msg">Loading frames…</div>
       <div class="ts-badge" id="ts-badge"></div>
       <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
@@ -346,6 +389,7 @@
       <button class="btn primary" id="btn-play" disabled>▶ Play</button>
       <button class="btn" id="btn-prev" disabled>← Prev</button>
       <button class="btn" id="btn-next" disabled>Next →</button>
+      <button class="btn" id="btn-loop" disabled aria-pressed="false">Loop Off</button>
 
       <div class="scrubber-wrap">
         <span class="scrub-label">Frame</span>
@@ -380,24 +424,44 @@
 // ══════════════════════════════════════════════════════════════════════════════
 const SUPABASE_URL  = "https://jxewfukwdmakubggytsw.supabase.co";
 const SUPABASE_KEY  = "sb_publishable_P6hcTnVCT2RF8UCFKm1ckg_uP0ceD3U";  // anon/public key — read-only is fine
-const BUCKET_NAME   = "crocus";
+const DEFAULT_BUCKET_NAME = "crocus";
 const DEFAULT_FPS   = 15;
 // ══════════════════════════════════════════════════════════════════════════════
 
 const storageBase = `${SUPABASE_URL}/storage/v1`;
+
+function getBucketNameFromLocation() {
+  const bucketParam = new URLSearchParams(window.location.search).get("bucket");
+  if (bucketParam && bucketParam.trim()) {
+    return bucketParam.trim();
+  }
+
+  return DEFAULT_BUCKET_NAME;
+}
+
+const bucketName = getBucketNameFromLocation();
+const encodedBucketName = encodeURIComponent(bucketName);
 
 let frames    = [];   // sorted array of { name, url, ts }
 let current   = 0;
 let playing   = false;
 let timer     = null;
 let fps       = DEFAULT_FPS;
+let loopPlayback = false;
+let activeViewerIndex = 0;
+let frameRequestId = 0;
+const preloadedUrls = new Set();
 
 // DOM refs
-const viewer      = document.getElementById("viewer");
+const viewers     = [
+  document.getElementById("viewer-a"),
+  document.getElementById("viewer-b")
+];
 const stageMsg    = document.getElementById("stage-msg");
 const tsBadge     = document.getElementById("ts-badge");
 const progFill    = document.getElementById("progress-fill");
 const totalCount  = document.getElementById("total-count");
+const bucketNameLabel = document.getElementById("bucket-name");
 const strip       = document.getElementById("strip");
 const scrubber    = document.getElementById("scrubber");
 const statusText  = document.getElementById("status-text");
@@ -405,8 +469,11 @@ const currentTime = document.getElementById("current-time");
 const btnPlay     = document.getElementById("btn-play");
 const btnPrev     = document.getElementById("btn-prev");
 const btnNext     = document.getElementById("btn-next");
+const btnLoop     = document.getElementById("btn-loop");
 const btnReload   = document.getElementById("btn-reload");
 const fpsSelect   = document.getElementById("fps-select");
+
+bucketNameLabel.textContent = bucketName;
 
 // ── Parse filename timestamp (YYYYMMDD_HHMMSS.jpg) ───────────────────────────
 function parseTs(name) {
@@ -421,15 +488,39 @@ function fmtTs(d) {
     + " · " + d.toLocaleTimeString(undefined, { hour:'2-digit', minute:'2-digit' });
 }
 
+function preloadFrame(idx) {
+  if (idx < 0 || idx >= frames.length) return;
+  const url = frames[idx].url;
+  if (preloadedUrls.has(url)) return;
+
+  const img = new Image();
+  img.decoding = "async";
+  img.src = url;
+  preloadedUrls.add(url);
+}
+
+function preloadNearbyFrames(idx) {
+  preloadFrame(idx + 1);
+  preloadFrame(idx + 2);
+  preloadFrame(idx - 1);
+}
+
+function syncLoopButton() {
+  btnLoop.textContent = loopPlayback ? "Loop On" : "Loop Off";
+  btnLoop.setAttribute("aria-pressed", String(loopPlayback));
+  btnLoop.classList.toggle("toggled", loopPlayback);
+}
+
 // ── Fetch frame list from Supabase Storage ────────────────────────────────────
 async function loadFrames() {
-  setStatus("Fetching frame list…");
+  setStatus(`Fetching frame list from ${bucketName}…`);
   stageMsg.textContent = "Loading frames…";
   stageMsg.classList.add("visible");
+  preloadedUrls.clear();
 
   try {
     const resp = await fetch(
-      `${storageBase}/object/list/${BUCKET_NAME}`,
+      `${storageBase}/object/list/${encodedBucketName}`,
       {
         method: "POST",
         headers: {
@@ -447,7 +538,7 @@ async function loadFrames() {
       .filter(f => f.name.endsWith(".jpg"))
       .map(f => ({
         name: f.name,
-        url:  `${storageBase}/object/public/${BUCKET_NAME}/${f.name}`,
+        url:  `${storageBase}/object/public/${encodedBucketName}/${encodeURIComponent(f.name)}`,
         ts:   parseTs(f.name),
       }));
 
@@ -464,13 +555,14 @@ async function loadFrames() {
     btnPlay.disabled  = false;
     btnPrev.disabled  = false;
     btnNext.disabled  = false;
+    btnLoop.disabled  = false;
 
     buildStrip();
     showFrame(0);
-    setStatus(`${frames.length} frames loaded`);
+    setStatus(`${frames.length} frames loaded from ${bucketName}`);
   } catch (err) {
     stageMsg.textContent = "Could not load frames.";
-    setStatus(`Error: ${err.message}`);
+    setStatus(`Error loading ${bucketName}: ${err.message}`);
     console.error(err);
   }
 }
@@ -518,12 +610,20 @@ function showFrame(idx) {
   current = idx;
 
   const f = frames[idx];
-  viewer.style.opacity = "0";
-  viewer.onload = () => {
-    viewer.style.opacity = "1";
+  const nextViewerIndex = 1 - activeViewerIndex;
+  const nextViewer = viewers[nextViewerIndex];
+  const currentViewer = viewers[activeViewerIndex];
+  const requestId = ++frameRequestId;
+
+  nextViewer.onload = () => {
+    if (requestId !== frameRequestId) return;
+    nextViewer.classList.add("active");
+    currentViewer.classList.remove("active");
+    activeViewerIndex = nextViewerIndex;
     stageMsg.classList.remove("visible");
+    preloadNearbyFrames(idx);
   };
-  viewer.src = f.url;
+  nextViewer.src = f.url;
 
   tsBadge.textContent = fmtTs(f.ts);
   scrubber.value = idx;
@@ -545,8 +645,12 @@ function play() {
     if (!playing) return;
     current++;
     if (current >= frames.length) {
+      if (loopPlayback) {
+        current = 0;
+      } else {
       pause();
       return;
+      }
     }
     showFrame(current);
     timer = setTimeout(tick, 1000 / fps);
@@ -565,6 +669,10 @@ btnPlay.addEventListener("click", () => playing ? pause() : play());
 
 btnPrev.addEventListener("click", () => { pause(); showFrame(current - 1); });
 btnNext.addEventListener("click", () => { pause(); showFrame(current + 1); });
+btnLoop.addEventListener("click", () => {
+  loopPlayback = !loopPlayback;
+  syncLoopButton();
+});
 
 scrubber.addEventListener("input", () => { pause(); showFrame(+scrubber.value); });
 
@@ -585,6 +693,7 @@ document.addEventListener("keydown", e => {
 function setStatus(msg) { statusText.innerHTML = msg; }
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
+syncLoopButton();
 loadFrames();
 // Auto-refresh the frame list every 20 minutes (new frames may arrive)
 setInterval(loadFrames, 20 * 60 * 1000);

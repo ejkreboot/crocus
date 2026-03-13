@@ -10,8 +10,9 @@ Dependencies:
 Setup:
     1. Copy this file to your Pi
     2. Fill in SUPABASE_URL and SUPABASE_KEY below
-    3. Create a public bucket named 'timelapse' in your Supabase project
+    3. Create a public bucket in your Supabase project
     4. Run: python3 timelapse_capture.py
+       Optional: python3 timelapse_capture.py --bucket crocus
     Debug: python3 timelapse_capture.py --debug
     5. To run on boot: add to crontab with `crontab -e`
        @reboot sleep 30 && python3 /home/pi/timelapse_capture.py >> /home/pi/timelapse.log 2>&1
@@ -76,6 +77,11 @@ def parse_args() -> argparse.Namespace:
         description="Capture time-lapse images and upload them to Supabase."
     )
     parser.add_argument(
+        "--bucket",
+        default=BUCKET_NAME,
+        help=f"Supabase Storage bucket name (default: {BUCKET_NAME}).",
+    )
+    parser.add_argument(
         "--debug",
         action="store_true",
         help="Capture every 5 seconds and ignore the daylight window.",
@@ -99,10 +105,12 @@ def capture_jpeg(camera: Picamera2) -> bytes:
     return buf.read()
 
 
-def upload_to_supabase(client: Client, image_bytes: bytes, filename: str) -> bool:
+def upload_to_supabase(
+    client: Client, bucket_name: str, image_bytes: bytes, filename: str
+) -> bool:
     """Upload image bytes to Supabase Storage. Returns True on success."""
     try:
-        client.storage.from_(BUCKET_NAME).upload(
+        client.storage.from_(bucket_name).upload(
             path=filename,
             file=image_bytes,
             file_options={"content-type": "image/jpeg", "upsert": "false"},
@@ -128,10 +136,12 @@ def save_local(image_bytes: bytes, filename: str) -> None:
 
 def main() -> None:
     args = parse_args()
+    bucket_name = args.bucket
     capture_interval = DEBUG_CAPTURE_EVERY if args.debug else CAPTURE_EVERY
 
     log.info("Initialising Supabase client…")
     supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+    log.info(f"Using Supabase bucket: {bucket_name}")
 
     log.info("Initialising camera…")
     camera = Picamera2()
@@ -172,7 +182,7 @@ def main() -> None:
             log.info(f"Capturing {filename}…")
             image_bytes = capture_jpeg(camera)
             save_local(image_bytes, filename)
-            upload_to_supabase(supabase, image_bytes, filename)
+            upload_to_supabase(supabase, bucket_name, image_bytes, filename)
 
     except KeyboardInterrupt:
         log.info("Interrupted — shutting down.")
