@@ -18,6 +18,7 @@
     --crocus:  #7b4fa0;
     --crocus-light: #b07fd0;
     --gold:    #c9a84c;
+    --stage-fallback: #d8d0c2;
     --radius:  4px;
   }
 
@@ -129,7 +130,7 @@
   /* Stage */
   .stage-wrap {
     position: relative;
-    background: var(--ink);
+    background: linear-gradient(180deg, #dfd7ca 0%, var(--stage-fallback) 100%);
     border-radius: var(--radius);
     overflow: hidden;
     aspect-ratio: 4 / 3;
@@ -450,7 +451,9 @@ let fps       = DEFAULT_FPS;
 let loopPlayback = false;
 let activeViewerIndex = 0;
 let frameRequestId = 0;
-const preloadedUrls = new Set();
+const frameCache = new Map();
+const PRELOAD_AHEAD = 5;
+const PRELOAD_BEHIND = 2;
 
 // DOM refs
 const viewers     = [
@@ -490,19 +493,123 @@ function fmtTs(d) {
 
 function preloadFrame(idx) {
   if (idx < 0 || idx >= frames.length) return;
-  const url = frames[idx].url;
-  if (preloadedUrls.has(url)) return;
-
-  const img = new Image();
-  img.decoding = "async";
-  img.src = url;
-  preloadedUrls.add(url);
+  void ensureFrameDecoded(idx);
 }
 
 function preloadNearbyFrames(idx) {
-  preloadFrame(idx + 1);
-  preloadFrame(idx + 2);
-  preloadFrame(idx - 1);
+  for (let offset = 1; offset <= PRELOAD_AHEAD; offset++) {
+    preloadFrame(idx + offset);
+  }
+
+  for (let offset = 1; offset <= PRELOAD_BEHIND; offset++) {
+    preloadFrame(idx - offset);
+  }
+
+  trimFrameCache(idx);
+}
+
+function createFrameCacheEntry(url) {
+  let resolvePromise;
+  let rejectPromise;
+  let settled = false;
+
+  const promise = new Promise((resolve, reject) => {
+    resolvePromise = resolve;
+    rejectPromise = reject;
+  });
+
+  const img = new Image();
+  img.decoding = "async";
+
+  const finalizeLoad = async () => {
+    if (settled) return;
+
+    try {
+      if (typeof img.decode === "function") {
+        await img.decode();
+      }
+    } catch (err) {
+      // Some browsers reject decode() for already-decoded or cached images.
+    }
+
+    settled = true;
+    resolvePromise(img);
+  };
+
+  img.onload = () => {
+    void finalizeLoad();
+  };
+
+  img.onerror = () => {
+    if (settled) return;
+    settled = true;
+    frameCache.delete(url);
+    rejectPromise(new Error(`Failed to load frame: ${url}`));
+  };
+
+  img.src = url;
+
+  if (img.complete && img.naturalWidth > 0) {
+    void finalizeLoad();
+  }
+
+  return { img, promise };
+}
+
+function ensureFrameDecoded(idx) {
+  const frame = frames[idx];
+  if (!frame) {
+    return Promise.reject(new Error(`Frame ${idx} is not available`));
+  }
+
+  const existing = frameCache.get(frame.url);
+  if (existing) {
+    return existing.promise;
+  }
+
+  const entry = createFrameCacheEntry(frame.url);
+  frameCache.set(frame.url, entry);
+  return entry.promise;
+}
+
+function trimFrameCache(centerIdx) {
+  const keepUrls = new Set();
+
+  for (let idx = centerIdx - PRELOAD_BEHIND; idx <= centerIdx + PRELOAD_AHEAD; idx++) {
+    if (idx >= 0 && idx < frames.length) {
+      keepUrls.add(frames[idx].url);
+    }
+  }
+
+  for (const url of frameCache.keys()) {
+    if (!keepUrls.has(url)) {
+      frameCache.delete(url);
+    }
+  }
+}
+
+function waitForNextPaint() {
+  return new Promise(resolve => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(resolve);
+    });
+  });
+}
+
+async function prepareViewer(viewer, url) {
+  if (viewer.getAttribute("src") !== url) {
+    viewer.src = url;
+  }
+
+  try {
+    if (typeof viewer.decode === "function") {
+      await viewer.decode();
+    }
+  } catch (err) {
+    // decode() may reject for SVG/data-cache edge cases, but src is still usable.
+  }
+
+  await waitForNextPaint();
 }
 
 function syncLoopButton() {
@@ -516,7 +623,7 @@ async function loadFrames() {
   setStatus(`Fetching frame list from ${bucketName}…`);
   stageMsg.textContent = "Loading frames…";
   stageMsg.classList.add("visible");
-  preloadedUrls.clear();
+  frameCache.clear();
 
   try {
     const resp = await fetch(
@@ -558,7 +665,7 @@ async function loadFrames() {
     btnLoop.disabled  = false;
 
     buildStrip();
-    showFrame(0);
+    void showFrame(0);
     setStatus(`${frames.length} frames loaded from ${bucketName}`);
   } catch (err) {
     stageMsg.textContent = "Could not load frames.";
@@ -604,7 +711,7 @@ function syncStrip(idx) {
 }
 
 // ── Show frame ────────────────────────────────────────────────────────────────
-function showFrame(idx) {
+async function showFrame(idx) {
   if (!frames.length) return;
   idx = Math.max(0, Math.min(frames.length - 1, idx));
   current = idx;
@@ -615,23 +722,36 @@ function showFrame(idx) {
   const currentViewer = viewers[activeViewerIndex];
   const requestId = ++frameRequestId;
 
-  nextViewer.onload = () => {
-    if (requestId !== frameRequestId) return;
-    nextViewer.classList.add("active");
-    currentViewer.classList.remove("active");
-    activeViewerIndex = nextViewerIndex;
-    stageMsg.classList.remove("visible");
-    preloadNearbyFrames(idx);
-  };
-  nextViewer.src = f.url;
-
   tsBadge.textContent = fmtTs(f.ts);
   scrubber.value = idx;
   progFill.style.width = `${(idx / (frames.length - 1)) * 100}%`;
   syncStrip(idx);
 
-  const ts = f.ts ? f.ts.toLocaleTimeString(undefined, { hour:'2-digit', minute:'2-digit' }) : "";
   currentTime.textContent = fmtTs(f.ts);
+
+  try {
+    await ensureFrameDecoded(idx);
+    if (requestId !== frameRequestId) return;
+
+    await prepareViewer(nextViewer, f.url);
+    if (requestId !== frameRequestId) return;
+
+    nextViewer.classList.add("active");
+    await waitForNextPaint();
+
+    if (requestId !== frameRequestId) return;
+
+    currentViewer.classList.remove("active");
+    activeViewerIndex = nextViewerIndex;
+    stageMsg.classList.remove("visible");
+    preloadNearbyFrames(idx);
+  } catch (err) {
+    if (requestId !== frameRequestId) return;
+    stageMsg.textContent = "Could not render frame.";
+    stageMsg.classList.add("visible");
+    setStatus(`Render error: ${err.message}`);
+    console.error(err);
+  }
 }
 
 // ── Playback ──────────────────────────────────────────────────────────────────
@@ -641,18 +761,21 @@ function play() {
   btnPlay.textContent = "⏸ Pause";
   if (current >= frames.length - 1) current = 0;
 
-  function tick() {
+  async function tick() {
     if (!playing) return;
     current++;
     if (current >= frames.length) {
       if (loopPlayback) {
         current = 0;
       } else {
-      pause();
-      return;
+        pause();
+        return;
       }
     }
-    showFrame(current);
+
+    await showFrame(current);
+    if (!playing) return;
+
     timer = setTimeout(tick, 1000 / fps);
   }
   timer = setTimeout(tick, 1000 / fps);
@@ -667,14 +790,14 @@ function pause() {
 // ── Events ────────────────────────────────────────────────────────────────────
 btnPlay.addEventListener("click", () => playing ? pause() : play());
 
-btnPrev.addEventListener("click", () => { pause(); showFrame(current - 1); });
-btnNext.addEventListener("click", () => { pause(); showFrame(current + 1); });
+btnPrev.addEventListener("click", () => { pause(); void showFrame(current - 1); });
+btnNext.addEventListener("click", () => { pause(); void showFrame(current + 1); });
 btnLoop.addEventListener("click", () => {
   loopPlayback = !loopPlayback;
   syncLoopButton();
 });
 
-scrubber.addEventListener("input", () => { pause(); showFrame(+scrubber.value); });
+scrubber.addEventListener("input", () => { pause(); void showFrame(+scrubber.value); });
 
 fpsSelect.addEventListener("change", () => {
   fps = +fpsSelect.value;
@@ -686,8 +809,8 @@ btnReload.addEventListener("click", () => { pause(); loadFrames(); });
 // Keyboard shortcuts
 document.addEventListener("keydown", e => {
   if (e.key === " ") { e.preventDefault(); playing ? pause() : play(); }
-  if (e.key === "ArrowLeft")  { pause(); showFrame(current - 1); }
-  if (e.key === "ArrowRight") { pause(); showFrame(current + 1); }
+  if (e.key === "ArrowLeft")  { pause(); void showFrame(current - 1); }
+  if (e.key === "ArrowRight") { pause(); void showFrame(current + 1); }
 });
 
 function setStatus(msg) { statusText.innerHTML = msg; }
