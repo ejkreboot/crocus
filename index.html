@@ -52,13 +52,28 @@
 
   /* ── Header ── */
   header {
-    padding: 2.5rem 0 1.5rem;
+    padding: 1.25rem 0 0.9rem;
     border-bottom: 1px solid var(--parchment);
     display: flex;
-    justify-content: space-between;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+
+  .primary-rail {
+    display: flex;
     align-items: flex-end;
     gap: 1rem;
     flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .title-block {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.75rem;
+    flex-wrap: nowrap;
+    white-space: nowrap;
   }
 
   .title-block h1 {
@@ -73,57 +88,70 @@
     color: var(--crocus);
   }
   .subtitle {
-    margin-top: 0.35rem;
     font-size: 0.7rem;
     letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--muted);
   }
 
-  .bucket-chip {
+  .secondary-rail {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .info-rail {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0.55rem;
+    align-items: center;
+    justify-content: flex-end;
+    white-space: nowrap;
+  }
+
+  .info-chip {
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
-    margin-top: 0.9rem;
     padding: 0.35rem 0.65rem;
-    border: 1px solid rgba(123, 79, 160, 0.25);
-    background: rgba(123, 79, 160, 0.08);
+    border: 1px solid var(--parchment);
+    background: rgba(237, 229, 208, 0.45);
     border-radius: 999px;
     color: var(--ink);
     font-size: 0.63rem;
     letter-spacing: 0.12em;
     text-transform: uppercase;
   }
-  .bucket-chip strong {
+
+  .info-chip strong,
+  .info-chip span {
     font-family: 'Playfair Display', serif;
     font-size: 0.9rem;
     font-weight: 700;
     letter-spacing: 0;
     text-transform: none;
+  }
+
+  .info-chip strong {
     color: var(--crocus);
   }
 
-  .frame-counter {
-    text-align: right;
-    font-size: 0.68rem;
-    letter-spacing: 0.08em;
+  .info-chip.status-chip {
     color: var(--muted);
-    line-height: 1.7;
   }
-  .frame-counter strong {
-    font-size: 1.4rem;
-    font-family: 'Playfair Display', serif;
-    color: var(--ink);
-    display: block;
-    line-height: 1;
+
+  .info-chip.status-chip span {
+    color: var(--crocus);
   }
 
   /* ── Main viewer ── */
   main {
-    padding: 2rem 0;
+    padding: 1.1rem 0 1.35rem;
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
+    gap: 1rem;
     min-width: 0;
   }
 
@@ -288,48 +316,6 @@
     cursor: pointer;
   }
 
-  /* ── Film strip ── */
-  .strip-wrap {
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    padding: 0.5rem 0;
-    scrollbar-width: thin;
-    scrollbar-color: var(--parchment) transparent;
-  }
-  .strip {
-    display: flex;
-    gap: 6px;
-    width: max-content;
-  }
-  .strip-thumb {
-    width: 64px; height: 48px;
-    object-fit: cover;
-    border-radius: 2px;
-    border: 2px solid transparent;
-    cursor: pointer;
-    opacity: 0.55;
-    transition: opacity 0.15s, border-color 0.15s, transform 0.15s;
-    flex-shrink: 0;
-  }
-  .strip-thumb:hover { opacity: 0.85; transform: scale(1.06); }
-  .strip-thumb.active {
-    border-color: var(--crocus);
-    opacity: 1;
-  }
-
-  /* ── Status bar / footer ── */
-  footer {
-    padding: 1rem 0 1.5rem;
-    border-top: 1px solid var(--parchment);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
   .status {
     font-size: 0.65rem;
     letter-spacing: 0.08em;
@@ -358,20 +344,49 @@
     font-size: 0.72rem;
     letter-spacing: 0.08em;
   }
+
+  @media (max-width: 720px) {
+    .primary-rail {
+      align-items: flex-start;
+    }
+
+    .title-block {
+      align-items: flex-start;
+      white-space: normal;
+    }
+
+    .primary-rail {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+
+    .secondary-rail,
+    .info-rail {
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      white-space: normal;
+    }
+
+    .subtitle { width: 100%; }
+  }
 </style>
 </head>
 <body>
 
 <div class="page">
   <header>
-    <div class="title-block">
-      <h1>Crocus <em>Watch</em></h1>
-      <p class="subtitle">Spring — time-lapse diary</p>
-      <p class="bucket-chip">Bucket <strong id="bucket-name">crocus</strong></p>
+    <div class="primary-rail">
+      <div class="title-block">
+        <h1>Crocus <em>Watch</em></h1>
+      </div>
+      <div class="info-rail">
+        <p class="info-chip">Bucket <strong id="bucket-name">crocus</strong></p>
+        <p class="info-chip"><span id="total-count">—</span> frames</p>
+      </div>
     </div>
-    <div class="frame-counter">
-      <strong id="total-count">—</strong>
-      frames captured
+
+    <div class="secondary-rail">
+      <p class="subtitle">Spring time-lapse diary</p>
     </div>
   </header>
 
@@ -406,17 +421,7 @@
 
       <button class="btn" id="btn-reload" title="Refresh frame list">↺ Refresh</button>
     </div>
-
-    <!-- Film strip -->
-    <div class="strip-wrap">
-      <div class="strip" id="strip"></div>
-    </div>
   </main>
-
-  <footer>
-    <div class="status" id="status-text">Connecting to storage…</div>
-    <div class="status"><span id="current-time">—</span></div>
-  </footer>
 </div>
 
 <script>
@@ -465,10 +470,8 @@ const tsBadge     = document.getElementById("ts-badge");
 const progFill    = document.getElementById("progress-fill");
 const totalCount  = document.getElementById("total-count");
 const bucketNameLabel = document.getElementById("bucket-name");
-const strip       = document.getElementById("strip");
 const scrubber    = document.getElementById("scrubber");
 const statusText  = document.getElementById("status-text");
-const currentTime = document.getElementById("current-time");
 const btnPlay     = document.getElementById("btn-play");
 const btnPrev     = document.getElementById("btn-prev");
 const btnNext     = document.getElementById("btn-next");
@@ -620,7 +623,6 @@ function syncLoopButton() {
 
 // ── Fetch frame list from Supabase Storage ────────────────────────────────────
 async function loadFrames() {
-  setStatus(`Fetching frame list from ${bucketName}…`);
   stageMsg.textContent = "Loading frames…";
   stageMsg.classList.add("visible");
   frameCache.clear();
@@ -651,7 +653,6 @@ async function loadFrames() {
 
     if (frames.length === 0) {
       stageMsg.textContent = "No frames yet — check back soon.";
-      setStatus("Bucket is empty");
       return;
     }
 
@@ -664,49 +665,10 @@ async function loadFrames() {
     btnNext.disabled  = false;
     btnLoop.disabled  = false;
 
-    buildStrip();
     void showFrame(0);
-    setStatus(`${frames.length} frames loaded from ${bucketName}`);
   } catch (err) {
     stageMsg.textContent = "Could not load frames.";
-    setStatus(`Error loading ${bucketName}: ${err.message}`);
     console.error(err);
-  }
-}
-
-// ── Film strip ────────────────────────────────────────────────────────────────
-function buildStrip() {
-  strip.innerHTML = "";
-  // show every Nth thumb so the strip isn't too wide
-  const step = Math.max(1, Math.floor(frames.length / 80));
-  frames.forEach((f, i) => {
-    if (i % step !== 0 && i !== frames.length - 1) return;
-    const img = document.createElement("img");
-    img.src = f.url;
-    img.className = "strip-thumb";
-    img.dataset.idx = i;
-    img.loading = "lazy";
-    img.addEventListener("click", () => { pause(); showFrame(i); });
-    strip.appendChild(img);
-  });
-}
-
-function syncStrip(idx) {
-  const thumbs = strip.querySelectorAll(".strip-thumb");
-  thumbs.forEach(t => {
-    const ti = +t.dataset.idx;
-    t.classList.toggle("active", ti <= idx && idx - ti < +t.dataset.idx - ti + /* next gap */ 999);
-  });
-  // simpler: just mark nearest
-  let best = null, bestDist = Infinity;
-  thumbs.forEach(t => {
-    const d = Math.abs(+t.dataset.idx - idx);
-    if (d < bestDist) { bestDist = d; best = t; }
-  });
-  thumbs.forEach(t => t.classList.remove("active"));
-  if (best) {
-    best.classList.add("active");
-    best.scrollIntoView({ inline: "nearest", behavior: "smooth", block: "nearest" });
   }
 }
 
@@ -724,10 +686,7 @@ async function showFrame(idx) {
 
   tsBadge.textContent = fmtTs(f.ts);
   scrubber.value = idx;
-  progFill.style.width = `${(idx / (frames.length - 1)) * 100}%`;
-  syncStrip(idx);
-
-  currentTime.textContent = fmtTs(f.ts);
+  progFill.style.width = `${frames.length > 1 ? (idx / (frames.length - 1)) * 100 : 0}%`;
 
   try {
     await ensureFrameDecoded(idx);
@@ -749,7 +708,6 @@ async function showFrame(idx) {
     if (requestId !== frameRequestId) return;
     stageMsg.textContent = "Could not render frame.";
     stageMsg.classList.add("visible");
-    setStatus(`Render error: ${err.message}`);
     console.error(err);
   }
 }
@@ -813,7 +771,6 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowRight") { pause(); void showFrame(current + 1); }
 });
 
-function setStatus(msg) { statusText.innerHTML = msg; }
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 syncLoopButton();
